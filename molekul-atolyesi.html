@@ -53,15 +53,25 @@ body{
 
 /* Hint + actions */
 .hint{
-  position:absolute; left:0; bottom:14px; z-index:2; max-width:min(340px, 70%);
+  position:absolute; left:0; bottom:14px; z-index:2; max-width:min(360px, 70%);
   font-size:12px; line-height:1.5; color:var(--muted);
   display:flex; flex-direction:column; gap:2px;
+  background:var(--cell); border:1px solid var(--line); border-radius:8px; padding:10px 12px 12px;
 }
 .hint b{color:var(--fg); font-weight:500}
+.hint-head{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:4px}
+.hint-head span{font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted)}
 .hint-close{
-  align-self:flex-start; margin-top:6px; background:none; border:1px solid var(--line); color:var(--muted);
-  font:inherit; font-size:11px; padding:3px 8px; border-radius:4px; cursor:pointer;
+  display:grid; place-items:center; width:28px; height:28px; flex:none;
+  background:none; border:1px solid var(--line); color:var(--fg);
+  font:inherit; font-size:16px; line-height:1; border-radius:6px; cursor:pointer;
 }
+.hint-close:hover{border-color:var(--muted)}
+.event{
+  font-family:var(--font-mono); font-size:13px; color:var(--warn); letter-spacing:.02em;
+  min-height:1.4em; opacity:0; transition:opacity .25s;
+}
+.event.show{opacity:1}
 .actions{position:absolute; right:0; bottom:14px; z-index:2; display:flex; gap:8px}
 .btn{
   background:var(--cell); color:var(--fg); border:1px solid var(--line); border-radius:6px;
@@ -102,10 +112,10 @@ body{
   .hint{font-size:13px}
 }
 @media (max-width:600px){
-  .hint{max-width:100%; right:0; bottom:58px; background:var(--bg); padding:10px; border:1px solid var(--line); border-radius:6px}
+  .hint{max-width:100%; right:0; bottom:58px}
   .actions{bottom:14px}
 }
-@media (prefers-reduced-motion:reduce){.cell{transition:none}}
+@media (prefers-reduced-motion:reduce){.cell,.event{transition:none}}
 .err{position:absolute; inset:0; display:grid; place-items:center; color:var(--warn); font-size:14px; padding:24px; text-align:center}
 </style>
 
@@ -114,17 +124,19 @@ body{
     <div class="readout" aria-live="polite">
       <div class="formula" id="formula">H₂O <span class="nm">(Water)</span></div>
       <div class="sub" id="sub">3 atom · 2 bağ · <span class="ok">kararlı</span></div>
+      <div class="event" id="event"></div>
     </div>
     <div class="hint" id="hint">
+      <div class="hint-head"><span>Nasıl kullanılır</span><button class="hint-close" id="hintClose" type="button" aria-label="Kılavuzu gizle" title="Gizle">×</button></div>
       <span><b>Sağdan element seç</b>: sahneye atom ekler</span>
       <span><b>Atomu sürükle</b>, başka atoma yaklaştır, bırak: bağ kurar</span>
+      <span><b>Dolu bir molekülün üstüne bırak</b>: kurala uygunsa tepkime olur (H₂ + O → H₂O)</span>
       <span><b>Bağa dokun</b>: tekli → ikili → üçlü</span>
       <span><b>Atoma iki kez dokun</b>: siler</span>
       <span><b>Boşluğu sürükle</b>: döndürür · tekerlek / iki parmak: yakınlaştırır</span>
-      <button class="hint-close" id="hintClose" type="button">Gizle</button>
     </div>
     <div class="actions">
-      <button class="btn" id="btnHelp" type="button" aria-label="Nasıl kullanılır">?</button>
+      <button class="btn" id="btnHelp" type="button" aria-label="Kılavuzu aç/kapat" title="Kılavuz">?</button>
       <button class="btn" id="btnSample" type="button">Örnekler</button>
       <button class="btn" id="btnClear" type="button">Temizle</button>
     </div>
@@ -145,13 +157,14 @@ body{
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* ---------- Element data (CPK colours, covalent radii in Å, typical bond count, valence electrons) ---------- */
 const ELEMENTS = [
   {s:'H', n:'Hydrogen',   z:1,  c:0xffffff, cov:.31, val:1, ve:1},
   {s:'He',n:'Helium',     z:2,  c:0xd9ffff, cov:.28, val:0, ve:2},
   {s:'B', n:'Boron',      z:5,  c:0xffb5b5, cov:.84, val:3, ve:3},
-  {s:'C', n:'Carbon',     z:6,  c:0x9a9a9a, cov:.76, val:4, ve:4},
+  {s:'C', n:'Carbon',     z:6,  c:0x6f6f74, cov:.76, val:4, ve:4},
   {s:'N', n:'Nitrogen',   z:7,  c:0x4a6cff, cov:.71, val:3, ve:5},
   {s:'O', n:'Oxygen',     z:8,  c:0xff2a2a, cov:.66, val:2, ve:6},
   {s:'F', n:'Fluorine',   z:9,  c:0x90e050, cov:.57, val:1, ve:7},
@@ -168,7 +181,7 @@ const sphereR = e => 0.22 + e.cov*0.38;
 /* Known molecules, keyed by Hill formula → [display formula, name] */
 const NAMES = {
   H2:['H2','Hydrogen'], O2:['O2','Oxygen'], N2:['N2','Nitrogen'], F2:['F2','Fluorine'], Cl2:['Cl2','Chlorine'], Br2:['Br2','Bromine'],
-  H2O:['H2O','Water'], H2O2:['H2O2','Hydrogen peroxide'], HO:['OH','Hydroxyl radical'],
+  H2O:['H2O','Water'], O3:['O3','Ozone'], H:['H','Hydrogen atom'], H2O2:['H2O2','Hydrogen peroxide'], HO:['OH','Hydroxyl radical'],
   CO2:['CO2','Carbon dioxide'], CO:['CO','Carbon monoxide'], CH4:['CH4','Methane'], CH3:['CH3','Methyl radical'],
   H3N:['NH3','Ammonia'], H4N2:['N2H4','Hydrazine'], H2N2:['N2H2','Diazene'], NO:['NO','Nitric oxide'],
   ClH:['HCl','Hydrogen chloride'], FH:['HF','Hydrogen fluoride'], BrH:['HBr','Hydrogen bromide'],
@@ -207,9 +220,12 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = .08;
 controls.enablePan = false; controls.minDistance = 5; controls.maxDistance = 45;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x202028, 0.9));
-const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(6, 10, 12); scene.add(key);
-const rim = new THREE.DirectionalLight(0x9fd8ff, 0.6); rim.position.set(-8, -4, -10); scene.add(rim);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x202028, 0.35));
+const key = new THREE.DirectionalLight(0xffffff, 1.8); key.position.set(6, 10, 12); scene.add(key);
+const rim = new THREE.DirectionalLight(0x9fd8ff, 0.5); rim.position.set(-8, -4, -10); scene.add(rim);
 
 let portrait = false;
 function resize(){
@@ -226,13 +242,23 @@ new ResizeObserver(resize).observe(stage); resize();
 
 const sphereGeo = new THREE.SphereGeometry(1, 40, 28);
 const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1);
-const bondMat = {};
-function bondMaterial(sym){
-  if(!bondMat[sym]){
-    const c = new THREE.Color(EL[sym].c).lerp(new THREE.Color(0x777777), .25);
-    bondMat[sym] = new THREE.MeshStandardMaterial({color:c, roughness:.45, metalness:.05});
+const bondMaterial = new THREE.MeshPhysicalMaterial({vertexColors:true, roughness:.3, metalness:0, clearcoat:.5, clearcoatRoughness:.25, envMapIntensity:.3});
+const bondGeoCache = {};
+function bondGeometry(sa, sb){
+  const key = sa + '|' + sb;
+  if(!bondGeoCache[key]){
+    const g = new THREE.CylinderGeometry(1, 1, 1, 32, 24, true);
+    const ca = new THREE.Color(EL[sa].c), cb = new THREE.Color(EL[sb].c), c = new THREE.Color();
+    const pos = g.attributes.position, cols = new Float32Array(pos.count * 3);
+    for(let i=0;i<pos.count;i++){
+      const k = THREE.MathUtils.smoothstep(pos.getY(i) + 0.5, 0.36, 0.64);
+      c.copy(ca).lerp(cb, k).multiplyScalar(0.92);
+      cols[i*3] = c.r; cols[i*3+1] = c.g; cols[i*3+2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    bondGeoCache[key] = g;
   }
-  return bondMat[sym];
+  return bondGeoCache[key];
 }
 const hitMat = new THREE.MeshBasicMaterial({colorWrite:false, depthWrite:false});
 
@@ -243,7 +269,7 @@ const bonds = [];   // {a, b, order, meshes[], hit}
 
 function addAtom(sym, pos){
   const el = EL[sym];
-  const mat = new THREE.MeshStandardMaterial({color:el.c, roughness:.32, metalness:.04, emissive:0x000000});
+  const mat = new THREE.MeshPhysicalMaterial({color:el.c, roughness:.26, metalness:0, clearcoat:.7, clearcoatRoughness:.18, envMapIntensity:.3, emissive:0x000000});
   const mesh = new THREE.Mesh(sphereGeo, mat);
   const r = sphereR(el); mesh.scale.setScalar(r);
   const a = {id:nextId++, el, pos:pos.clone(), vel:new THREE.Vector3(), force:new THREE.Vector3(), mesh, mat, bonds:new Map(), comp:0};
@@ -273,10 +299,10 @@ function setOrder(bond, order){
   for(const m of bond.meshes) scene.remove(m);
   bond.meshes = [];
   bond.order = order;
+  const geo = bondGeometry(bond.a.el.s, bond.b.el.s);
   for(let i=0;i<order;i++){
-    const m1 = new THREE.Mesh(cylGeo, bondMaterial(bond.a.el.s));
-    const m2 = new THREE.Mesh(cylGeo, bondMaterial(bond.b.el.s));
-    scene.add(m1, m2); bond.meshes.push(m1, m2);
+    const m = new THREE.Mesh(geo, bondMaterial);
+    scene.add(m); bond.meshes.push(m);
   }
 }
 function removeBond(bond){
@@ -284,6 +310,9 @@ function removeBond(bond){
   scene.remove(bond.hit);
   bond.a.bonds.delete(bond.b); bond.b.bonds.delete(bond.a);
   bonds.splice(bonds.indexOf(bond), 1);
+}
+function reduceBond(bond){
+  if(bond.order > 1) setOrder(bond, bond.order - 1); else removeBond(bond);
 }
 function cycleOrder(bond){
   const max = Math.min(3, bond.order + free(bond.a), bond.order + free(bond.b));
@@ -386,14 +415,12 @@ function syncMeshes(){
     dir.divideScalar(len);
     perp.crossVectors(dir, view); if(perp.lengthSq() < 1e-6) perp.set(1,0,0).cross(dir); perp.normalize();
     q.setFromUnitVectors(UP, dir);
-    const offs = b.order === 1 ? [0] : b.order === 2 ? [-.14, .14] : [-.2, 0, .2];
-    const rad = b.order === 1 ? .12 : .075;
+    const offs = b.order === 1 ? [0] : b.order === 2 ? [-.15, .15] : [-.21, 0, .21];
+    const rad = b.order === 1 ? .14 : b.order === 2 ? .085 : .07;
+    mid.addVectors(b.a.pos, b.b.pos).multiplyScalar(.5);
     offs.forEach((o, i) => {
-      const m1 = b.meshes[i*2], m2 = b.meshes[i*2+1];
-      s.copy(b.a.pos).addScaledVector(perp, o); e.copy(b.b.pos).addScaledVector(perp, o);
-      mid.addVectors(s, e).multiplyScalar(.5);
-      m1.position.addVectors(s, mid).multiplyScalar(.5); m1.quaternion.copy(q); m1.scale.set(rad, len/2, rad);
-      m2.position.addVectors(mid, e).multiplyScalar(.5); m2.quaternion.copy(q); m2.scale.set(rad, len/2, rad);
+      const m = b.meshes[i];
+      m.position.copy(mid).addScaledVector(perp, o); m.quaternion.copy(q); m.scale.set(rad, len, rad);
     });
     b.hit.position.addVectors(b.a.pos, b.b.pos).multiplyScalar(.5); b.hit.quaternion.copy(q); b.hit.scale.set(.32, len*.6, .32);
   }
@@ -422,7 +449,7 @@ function updateReadout(){
       html = known ? `${subscript(known[0])} <span class="nm">(${known[1]})</span>` : subscript(d.hill);
       sub = `${d.n} atom · ${d.nb} bağ · ` + (d.open === 0 ? '<span class="ok">kararlı</span>' : `<span class="warn">${d.open} açık bağ</span>`);
     }
-    if(candidate) sub += ' · <span class="ok">bırak → bağ</span>';
+    if(candidate) sub += candidate.type === 'react' ? ' · <span class="warn">bırak → tepkime</span>' : ' · <span class="ok">bırak → bağ</span>';
   }
   const key = html + sub + (!a);
   if(key === lastReadout) return;
@@ -430,11 +457,11 @@ function updateReadout(){
   elFormula.innerHTML = html; elFormula.classList.toggle('empty', !a);
   elSub.innerHTML = sub;
 }
-const ACCENT = new THREE.Color(0x7fd3ff);
+const ACCENT = new THREE.Color(0x7fd3ff), WARM = new THREE.Color(0xffb454);
 function updateHighlights(){
   const selSet = selected ? molecule(selected) : null;
   for(const a of atoms){
-    if(candidate && (candidate.a === a || candidate.b === a)) a.mat.emissive.copy(ACCENT).multiplyScalar(.55);
+    if(candidate && (candidate.a === a || candidate.b === a)) a.mat.emissive.copy(candidate.type === 'react' ? WARM : ACCENT).multiplyScalar(.55);
     else if(selSet && selSet.has(a)) a.mat.emissive.setRGB(.09,.09,.1);
     else a.mat.emissive.setRGB(0,0,0);
   }
@@ -501,7 +528,8 @@ function endPointer(ev){
         lastTap = {atom:null, t:0};
       } else { selected = d.atom; lastTap = {atom:d.atom, t:now}; }
     } else {
-      if(candidate) addBond(candidate.a, candidate.b, 1);
+      if(candidate?.type === 'react') applyReaction(candidate);
+      else if(candidate) addBond(candidate.a, candidate.b, 1);
       selected = d.atom;
     }
   } else if(d.bond && !d.moved){
@@ -520,15 +548,108 @@ function findCandidate(){
   candidate = null;
   if(!drag) return;
   const mine = molecule(drag.atom);
-  let best = Infinity;
+  let best = Infinity, bestR = Infinity, react = null;
   for(const a of mine){
-    if(free(a) <= 0) continue;
     for(const b of atoms){
-      if(mine.has(b) || free(b) <= 0) continue;
+      if(mine.has(b)) continue;
       const d = a.pos.distanceTo(b.pos);
       const snap = sphereR(a.el) + sphereR(b.el) + 1.2;
-      if(d < snap && d / snap < best){ best = d / snap; candidate = {a, b}; }
+      if(d >= snap) continue;
+      const r = d / snap;
+      if(free(a) > 0 && free(b) > 0){ if(r < best){ best = r; candidate = {type:'bond', a, b}; } }
+      else if(r < bestR){ const plan = planReaction(a, b, mine); if(plan){ bestR = r; react = plan; } }
     }
+  }
+  if(!candidate) candidate = react;
+}
+
+/* Reactions: when a direct bond would break valence rules, an existing bond gives way.
+   Every product still obeys each atom's bond count, so H2 + O → H2O but never H–H–O. */
+function partners(atom, toward, exclude){
+  return [...atom.bonds.keys()].filter(x => !exclude.has(x)).sort((p, q) => p.pos.distanceTo(toward.pos) - q.pos.distanceTo(toward.pos));
+}
+const bondKey = (x, y) => [x.el.s, y.el.s].sort().join('-');
+const sameBonds = (broken, formed) => broken.map(p => bondKey(...p)).sort().join() === formed.map(p => bondKey(...p)).sort().join();
+function planReaction(a, b, mine){
+  if(a.el.val === 0 || b.el.val === 0) return null;
+  const fa = free(a), fb = free(b);
+  // A plan that breaks and forms the same kinds of bonds changes nothing (H + H2 → H2 + H), so skip it.
+  if(fa > 0 && fb === 0){                       // a attacks a full atom b, b lets go of z
+    for(const z of partners(b, a, mine)){
+      if(fa >= 2 && b.bonds.get(z).order === 1) return {type:'react', kind:'insert', a, b, z};
+      if(!sameBonds([[b, z]], [[a, b]])) return {type:'react', kind:'abstract', a, b, z};
+    }
+    return null;
+  }
+  if(fa === 0 && fb > 0){                       // full a dropped on open b, a lets go of w
+    for(const w of partners(a, b, new Set([b]))){
+      if(fb >= 2 && a.bonds.get(w).order === 1) return {type:'react', kind:'insert-rev', a, b, w};
+      if(!sameBonds([[a, w]], [[a, b]])) return {type:'react', kind:'abstract-rev', a, b, w};
+    }
+    return null;
+  }
+  if(fa === 0 && fb === 0){                     // two full molecules swap partners: H2 + Cl2 → 2 HCl
+    for(const w of partners(a, b, new Set([b]))) for(const z of partners(b, a, mine)){
+      if(w === z || sameBonds([[a, w], [b, z]], [[a, b], [w, z]])) continue;
+      return {type:'react', kind:'swap', a, b, w, z};
+    }
+  }
+  return null;
+}
+function formulaText(set){
+  if(set.size === 1) return [...set][0].el.s;
+  const d = describe(set), known = NAMES[d.hill];
+  return subscript(known ? known[0] : d.hill);
+}
+function groupText(sets){
+  const counts = new Map();
+  for(const st of sets){ const f = formulaText(st); counts.set(f, (counts.get(f) || 0) + 1); }
+  return [...counts].map(([f, n]) => (n > 1 ? n : '') + f).join(' + ');
+}
+function moleculesOf(list){
+  const seen = new Set(), out = [];
+  for(const t of list){ if(!t || seen.has(t)) continue; const m = molecule(t); m.forEach(x => seen.add(x)); out.push(m); }
+  return out;
+}
+function applyReaction(c){
+  const before = moleculesOf([c.a, c.b]);
+  const beforeText = groupText(before);
+  if(c.kind === 'insert'){ reduceBond(c.b.bonds.get(c.z)); addBond(c.a, c.b); addBond(c.a, c.z); }
+  else if(c.kind === 'abstract'){ reduceBond(c.b.bonds.get(c.z)); addBond(c.a, c.b); }
+  else if(c.kind === 'insert-rev'){ reduceBond(c.a.bonds.get(c.w)); addBond(c.b, c.a); addBond(c.b, c.w); }
+  else if(c.kind === 'abstract-rev'){ reduceBond(c.a.bonds.get(c.w)); addBond(c.a, c.b); }
+  else if(c.kind === 'swap'){ reduceBond(c.a.bonds.get(c.w)); reduceBond(c.b.bonds.get(c.z)); addBond(c.a, c.b); addBond(c.w, c.z); }
+  const after = moleculesOf([c.a, c.b, c.w, c.z, ...before.flatMap(m => [...m])]);
+  const center = c.a.pos.clone().add(c.b.pos).multiplyScalar(.5);
+  if(after.length > 1){
+    for(const m of after){
+      const cen = new THREE.Vector3(); m.forEach(x => cen.add(x.pos)); cen.divideScalar(m.size);
+      const push = cen.sub(center); if(push.lengthSq() < 1e-4) push.set(Math.random()-.5, Math.random()-.5, 0);
+      push.normalize().multiplyScalar(6);
+      m.forEach(x => x.vel.add(push));
+    }
+  }
+  showEvent(`${beforeText} → ${groupText(after)}`);
+  flash(center);
+}
+const elEvent = document.getElementById('event');
+let eventTimer = 0;
+function showEvent(text){
+  elEvent.textContent = text; elEvent.classList.add('show');
+  clearTimeout(eventTimer); eventTimer = setTimeout(() => elEvent.classList.remove('show'), 4000);
+}
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const flashes = [];
+function flash(p){
+  if(reduceMotion) return;
+  const m = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({color:0xffc26b, transparent:true, opacity:.5, blending:THREE.AdditiveBlending, depthWrite:false}));
+  m.position.copy(p); m.scale.setScalar(.3); scene.add(m); flashes.push({m, t:0});
+}
+function updateFlashes(dt){
+  for(let i = flashes.length - 1; i >= 0; i--){
+    const f = flashes[i]; f.t += dt;
+    f.m.scale.setScalar(.3 + f.t * 7); f.m.material.opacity = .5 * Math.max(0, 1 - f.t / .45);
+    if(f.t > .45){ scene.remove(f.m); f.m.material.dispose(); flashes.splice(i, 1); }
   }
 }
 
@@ -578,6 +699,7 @@ loadSamples();
 function frame(){
   for(let i=0;i<4;i++) physics(1/240);
   syncMeshes();
+  updateFlashes(1/60);
   if(hovered && !atoms.includes(hovered)) hovered = null;
   if(selected && !atoms.includes(selected)) selected = null;
   updateHighlights();
