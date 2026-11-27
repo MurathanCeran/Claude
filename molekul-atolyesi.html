@@ -1,0 +1,590 @@
+<title>Molekül Atölyesi</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: full-screen black 3D stage, periodic-table cell rail on the right, live formula readout pinned to the top of the stage */
+:root{
+  --bg:#000000;
+  --fg:#f2f2f0;
+  --muted:#85858d;
+  --line:#24242a;
+  --cell:#0c0c0f;
+  --accent:#7fd3ff;
+  --ok:#6fdc8c;
+  --warn:#ffb454;
+  --font-display:"Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --rail:88px;
+  color-scheme:dark;
+  box-sizing:border-box;
+  height:100%;
+}
+*,*::before,*::after{box-sizing:inherit}
+[hidden]{display:none!important}
+body{
+  height:100%; margin:0; overflow:hidden;
+  background:var(--bg); color:var(--fg);
+  font-family:var(--font-display);
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-block:0;
+}
+.app{height:100%; display:grid; grid-template-columns:minmax(0,1fr) var(--rail); gap:12px}
+.stage{position:relative; min-width:0; height:100%; overflow:hidden}
+.stage canvas{position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; outline:none}
+
+/* Readout */
+.readout{
+  position:absolute; top:12px; left:0; right:0; z-index:2;
+  display:flex; flex-direction:column; align-items:center; gap:4px;
+  pointer-events:none; text-align:center;
+}
+.formula{
+  font-size:clamp(28px, 6vw, 48px); font-weight:700; letter-spacing:-0.01em; line-height:1.05;
+  text-wrap:balance;
+}
+.formula .nm{font-weight:400; color:var(--muted); font-size:.55em; letter-spacing:0}
+.formula.empty{color:var(--muted); font-weight:400; font-size:clamp(18px,4vw,24px)}
+.sub{font-family:var(--font-mono); font-size:12px; color:var(--muted); letter-spacing:.04em; font-variant-numeric:tabular-nums}
+.sub .ok{color:var(--ok)}
+.sub .warn{color:var(--warn)}
+
+/* Hint + actions */
+.hint{
+  position:absolute; left:0; bottom:14px; z-index:2; max-width:min(340px, 70%);
+  font-size:12px; line-height:1.5; color:var(--muted);
+  display:flex; flex-direction:column; gap:2px;
+}
+.hint b{color:var(--fg); font-weight:500}
+.hint-close{
+  align-self:flex-start; margin-top:6px; background:none; border:1px solid var(--line); color:var(--muted);
+  font:inherit; font-size:11px; padding:3px 8px; border-radius:4px; cursor:pointer;
+}
+.actions{position:absolute; right:0; bottom:14px; z-index:2; display:flex; gap:8px}
+.btn{
+  background:var(--cell); color:var(--fg); border:1px solid var(--line); border-radius:6px;
+  font:inherit; font-size:13px; padding:7px 12px; cursor:pointer;
+}
+.btn:hover{border-color:var(--muted)}
+.btn:focus-visible,.cell:focus-visible,.hint-close:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
+/* Element rail */
+.rail{
+  height:100%; overflow-y:auto; overflow-x:hidden;
+  padding-block:12px; display:flex; flex-direction:column; gap:8px;
+  scrollbar-width:thin; border-left:1px solid var(--line); padding-left:12px;
+}
+.rail-title{font-size:9px; letter-spacing:.08em; white-space:nowrap; text-transform:uppercase; color:var(--muted)}
+.cells{display:grid; grid-template-columns:1fr; gap:6px}
+.cell{
+  position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  aspect-ratio:1/1; max-width:100%;
+  background:var(--cell); color:var(--fg); border:1px solid var(--line); border-radius:4px;
+  cursor:pointer; font:inherit; padding:0; user-select:none; -webkit-user-select:none;
+  transition:border-color .15s, transform .1s;
+}
+.cell:hover{border-color:var(--c)}
+.cell:active{transform:scale(.96)}
+.cell .z,.cell .v{position:absolute; top:4px; font-family:var(--font-mono); font-size:9px; color:var(--muted); font-variant-numeric:tabular-nums}
+.cell .z{left:5px}
+.cell .v{right:5px}
+.cell .sym{font-size:22px; font-weight:700; color:var(--c); line-height:1}
+.cell .en{font-size:9px; color:var(--muted); margin-top:3px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:3px}
+.legend{font-family:var(--font-mono); font-size:9px; color:var(--muted); line-height:1.5}
+
+@media (min-width:760px){
+  :root{--rail:196px}
+  .cells{grid-template-columns:1fr 1fr}
+  .cell .sym{font-size:26px}
+  .cell .en{font-size:10px}
+  .hint{font-size:13px}
+}
+@media (max-width:600px){
+  .hint{max-width:100%; right:0; bottom:58px; background:var(--bg); padding:10px; border:1px solid var(--line); border-radius:6px}
+  .actions{bottom:14px}
+}
+@media (prefers-reduced-motion:reduce){.cell{transition:none}}
+.err{position:absolute; inset:0; display:grid; place-items:center; color:var(--warn); font-size:14px; padding:24px; text-align:center}
+</style>
+
+<div class="app">
+  <main class="stage" id="stage">
+    <div class="readout" aria-live="polite">
+      <div class="formula" id="formula">H₂O <span class="nm">(Water)</span></div>
+      <div class="sub" id="sub">3 atom · 2 bağ · <span class="ok">kararlı</span></div>
+    </div>
+    <div class="hint" id="hint">
+      <span><b>Sağdan element seç</b>: sahneye atom ekler</span>
+      <span><b>Atomu sürükle</b>, başka atoma yaklaştır, bırak: bağ kurar</span>
+      <span><b>Bağa dokun</b>: tekli → ikili → üçlü</span>
+      <span><b>Atoma iki kez dokun</b>: siler</span>
+      <span><b>Boşluğu sürükle</b>: döndürür · tekerlek / iki parmak: yakınlaştırır</span>
+      <button class="hint-close" id="hintClose" type="button">Gizle</button>
+    </div>
+    <div class="actions">
+      <button class="btn" id="btnHelp" type="button" aria-label="Nasıl kullanılır">?</button>
+      <button class="btn" id="btnSample" type="button">Örnekler</button>
+      <button class="btn" id="btnClear" type="button">Temizle</button>
+    </div>
+  </main>
+  <aside class="rail" aria-label="Elementler">
+    <div class="rail-title">Elementler</div>
+    <div class="cells" id="cells"></div>
+    <div class="legend">sol üst: atom no.<br>sağ üst: bağ sayısı</div>
+  </aside>
+</div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- Element data (CPK colours, covalent radii in Å, typical bond count, valence electrons) ---------- */
+const ELEMENTS = [
+  {s:'H', n:'Hydrogen',   z:1,  c:0xffffff, cov:.31, val:1, ve:1},
+  {s:'He',n:'Helium',     z:2,  c:0xd9ffff, cov:.28, val:0, ve:2},
+  {s:'B', n:'Boron',      z:5,  c:0xffb5b5, cov:.84, val:3, ve:3},
+  {s:'C', n:'Carbon',     z:6,  c:0x9a9a9a, cov:.76, val:4, ve:4},
+  {s:'N', n:'Nitrogen',   z:7,  c:0x4a6cff, cov:.71, val:3, ve:5},
+  {s:'O', n:'Oxygen',     z:8,  c:0xff2a2a, cov:.66, val:2, ve:6},
+  {s:'F', n:'Fluorine',   z:9,  c:0x90e050, cov:.57, val:1, ve:7},
+  {s:'Na',n:'Sodium',     z:11, c:0xab5cf2, cov:1.66,val:1, ve:1, metal:true},
+  {s:'Mg',n:'Magnesium',  z:12, c:0x8aff00, cov:1.41,val:2, ve:2, metal:true},
+  {s:'P', n:'Phosphorus', z:15, c:0xff8000, cov:1.07,val:3, ve:5},
+  {s:'S', n:'Sulfur',     z:16, c:0xffff30, cov:1.05,val:2, ve:6},
+  {s:'Cl',n:'Chlorine',   z:17, c:0x1ff01f, cov:1.02,val:1, ve:7},
+  {s:'Br',n:'Bromine',    z:35, c:0xc23b3b, cov:1.20,val:1, ve:7},
+];
+const EL = Object.fromEntries(ELEMENTS.map(e=>[e.s,e]));
+const sphereR = e => 0.22 + e.cov*0.38;
+
+/* Known molecules, keyed by Hill formula → [display formula, name] */
+const NAMES = {
+  H2:['H2','Hydrogen'], O2:['O2','Oxygen'], N2:['N2','Nitrogen'], F2:['F2','Fluorine'], Cl2:['Cl2','Chlorine'], Br2:['Br2','Bromine'],
+  H2O:['H2O','Water'], H2O2:['H2O2','Hydrogen peroxide'], HO:['OH','Hydroxyl radical'],
+  CO2:['CO2','Carbon dioxide'], CO:['CO','Carbon monoxide'], CH4:['CH4','Methane'], CH3:['CH3','Methyl radical'],
+  H3N:['NH3','Ammonia'], H4N2:['N2H4','Hydrazine'], H2N2:['N2H2','Diazene'], NO:['NO','Nitric oxide'],
+  ClH:['HCl','Hydrogen chloride'], FH:['HF','Hydrogen fluoride'], BrH:['HBr','Hydrogen bromide'],
+  ClNa:['NaCl','Sodium chloride'], FNa:['NaF','Sodium fluoride'], BrNa:['NaBr','Sodium bromide'], HNaO:['NaOH','Sodium hydroxide'], HNa:['NaH','Sodium hydride'],
+  MgO:['MgO','Magnesium oxide'], Cl2Mg:['MgCl2','Magnesium chloride'], F2Mg:['MgF2','Magnesium fluoride'], H2Mg:['MgH2','Magnesium hydride'], H2MgO2:['Mg(OH)2','Magnesium hydroxide'],
+  H2S:['H2S','Hydrogen sulfide'], CS2:['CS2','Carbon disulfide'], H3P:['PH3','Phosphine'], Cl3P:['PCl3','Phosphorus trichloride'],
+  Cl3N:['NCl3','Nitrogen trichloride'], F3N:['NF3','Nitrogen trifluoride'],
+  BF3:['BF3','Boron trifluoride'], BH3:['BH3','Borane'], BCl3:['BCl3','Boron trichloride'], BN:['BN','Boron nitride'],
+  C2H6:['C2H6','Ethane'], C2H4:['C2H4','Ethylene'], C2H2:['C2H2','Acetylene'], C3H8:['C3H8','Propane'], C3H6:['C3H6','Propene'], C3H4:['C3H4','Propyne'], C4H10:['C4H10','Butane'],
+  CH2O:['CH2O','Formaldehyde'], CH4O:['CH3OH','Methanol'], C2H6O:['C2H5OH','Ethanol'], C2H4O:['CH3CHO','Acetaldehyde'],
+  CH2O2:['HCOOH','Formic acid'], C2H4O2:['CH3COOH','Acetic acid'], CH2O3:['H2CO3','Carbonic acid'], C3H6O:['C3H6O','Acetone'],
+  CHN:['HCN','Hydrogen cyanide'], CH5N:['CH3NH2','Methylamine'], CH4N2O:['CO(NH2)2','Urea'],
+  CH3Cl:['CH3Cl','Chloromethane'], CH2Cl2:['CH2Cl2','Dichloromethane'], CHCl3:['CHCl3','Chloroform'], CCl4:['CCl4','Carbon tetrachloride'], CF4:['CF4','Tetrafluoromethane'],
+  ClHO:['HOCl','Hypochlorous acid'], ClF:['ClF','Chlorine monofluoride'], BrCl:['BrCl','Bromine monochloride'],
+};
+const SUBS = '₀₁₂₃₄₅₆₇₈₉';
+const subscript = s => s.replace(/\d/g, d => SUBS[+d]);
+
+/* ---------- Scene ---------- */
+const stage = document.getElementById('stage');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({antialias:true});
+} catch (err) {
+  stage.insertAdjacentHTML('beforeend','<div class="err">Bu cihazda 3D (WebGL) açılamadı. Başka bir tarayıcı deneyin.</div>');
+  throw err;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+renderer.setClearColor(0x000000, 1);
+stage.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+camera.position.set(0, 1.5, 15);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .08;
+controls.enablePan = false; controls.minDistance = 5; controls.maxDistance = 45;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x202028, 0.9));
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(6, 10, 12); scene.add(key);
+const rim = new THREE.DirectionalLight(0x9fd8ff, 0.6); rim.position.set(-8, -4, -10); scene.add(rim);
+
+let portrait = false;
+function resize(){
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(h,1); camera.updateProjectionMatrix();
+  const wasPortrait = portrait; portrait = camera.aspect < 0.85;
+  if(portrait !== wasPortrait || !resize.done){
+    const dist = portrait ? Math.min(30, 4.6 / (Math.tan(THREE.MathUtils.degToRad(22.5)) * camera.aspect)) : 15;
+    camera.position.setLength(dist); resize.done = true;
+  }
+}
+new ResizeObserver(resize).observe(stage); resize();
+
+const sphereGeo = new THREE.SphereGeometry(1, 40, 28);
+const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1);
+const bondMat = {};
+function bondMaterial(sym){
+  if(!bondMat[sym]){
+    const c = new THREE.Color(EL[sym].c).lerp(new THREE.Color(0x777777), .25);
+    bondMat[sym] = new THREE.MeshStandardMaterial({color:c, roughness:.45, metalness:.05});
+  }
+  return bondMat[sym];
+}
+const hitMat = new THREE.MeshBasicMaterial({colorWrite:false, depthWrite:false});
+
+/* ---------- Model ---------- */
+let nextId = 1;
+const atoms = [];   // {id, el, pos, vel, force, mesh, mat, bonds: Map<atom, bond>, comp}
+const bonds = [];   // {a, b, order, meshes[], hit}
+
+function addAtom(sym, pos){
+  const el = EL[sym];
+  const mat = new THREE.MeshStandardMaterial({color:el.c, roughness:.32, metalness:.04, emissive:0x000000});
+  const mesh = new THREE.Mesh(sphereGeo, mat);
+  const r = sphereR(el); mesh.scale.setScalar(r);
+  const a = {id:nextId++, el, pos:pos.clone(), vel:new THREE.Vector3(), force:new THREE.Vector3(), mesh, mat, bonds:new Map(), comp:0};
+  mesh.userData.atom = a;
+  mesh.position.copy(a.pos);
+  scene.add(mesh); atoms.push(a);
+  return a;
+}
+function removeAtom(a){
+  for(const b of [...a.bonds.values()]) removeBond(b);
+  scene.remove(a.mesh); a.mat.dispose();
+  atoms.splice(atoms.indexOf(a), 1);
+}
+const bondSum = a => { let s=0; for(const b of a.bonds.values()) s+=b.order; return s; };
+const free = a => a.el.val - bondSum(a);
+
+function addBond(a, b, order=1){
+  if(a===b || a.bonds.has(b)) return null;
+  const bond = {a, b, order:0, meshes:[], hit:new THREE.Mesh(cylGeo, hitMat)};
+  bond.hit.userData.bond = bond;
+  scene.add(bond.hit);
+  a.bonds.set(b, bond); b.bonds.set(a, bond); bonds.push(bond);
+  setOrder(bond, order);
+  return bond;
+}
+function setOrder(bond, order){
+  for(const m of bond.meshes) scene.remove(m);
+  bond.meshes = [];
+  bond.order = order;
+  for(let i=0;i<order;i++){
+    const m1 = new THREE.Mesh(cylGeo, bondMaterial(bond.a.el.s));
+    const m2 = new THREE.Mesh(cylGeo, bondMaterial(bond.b.el.s));
+    scene.add(m1, m2); bond.meshes.push(m1, m2);
+  }
+}
+function removeBond(bond){
+  for(const m of bond.meshes) scene.remove(m);
+  scene.remove(bond.hit);
+  bond.a.bonds.delete(bond.b); bond.b.bonds.delete(bond.a);
+  bonds.splice(bonds.indexOf(bond), 1);
+}
+function cycleOrder(bond){
+  const max = Math.min(3, bond.order + free(bond.a), bond.order + free(bond.b));
+  setOrder(bond, bond.order + 1 <= max ? bond.order + 1 : 1);
+}
+const restLen = bond => Math.min(3.4, (bond.a.el.cov + bond.b.el.cov) * 1.9) - 0.13 * (bond.order - 1);
+
+function molecule(a){
+  const seen = new Set([a]), q = [a];
+  while(q.length){ const x = q.pop(); for(const y of x.bonds.keys()) if(!seen.has(y)){ seen.add(y); q.push(y); } }
+  return seen;
+}
+function labelComponents(){
+  let c = 0; for(const a of atoms) a.comp = -1;
+  for(const a of atoms){ if(a.comp !== -1) continue; c++; for(const x of molecule(a)) x.comp = c; }
+}
+
+/* Ideal angle around an atom from its steric number (VSEPR) */
+function idealAngle(a){
+  const n = a.bonds.size;
+  const lp = a.el.metal ? 0 : Math.max(0, Math.floor((a.el.ve - bondSum(a)) / 2));
+  const steric = n + lp;
+  if(steric <= 2) return Math.PI;
+  if(steric === 3) return (lp ? 117 : 120) * Math.PI/180;
+  if(lp === 1) return 107 * Math.PI/180;
+  if(lp >= 2) return 104.5 * Math.PI/180;
+  return 109.47 * Math.PI/180;
+}
+
+function describe(set){
+  const count = {};
+  let nb = 0, open = 0;
+  for(const a of set){ count[a.el.s] = (count[a.el.s]||0) + 1; open += Math.max(0, free(a)); nb += a.bonds.size; }
+  nb /= 2;
+  const syms = Object.keys(count);
+  let order;
+  if(count.C){ order = ['C', ...(count.H?['H']:[]), ...syms.filter(s=>s!=='C'&&s!=='H').sort()]; }
+  else order = syms.sort();
+  const hill = order.map(s => s + (count[s] > 1 ? count[s] : '')).join('');
+  return {hill, n:set.size, nb, open};
+}
+
+/* ---------- Physics ---------- */
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+let drag = null; // {atom, target:Vector3, offset}
+function spring(a, b, L, k){
+  tmp.subVectors(b.pos, a.pos);
+  let d = tmp.length();
+  if(d < 1e-4){ tmp.set(Math.random()-.5, Math.random()-.5, Math.random()-.5); d = tmp.length(); }
+  tmp.multiplyScalar(k * (d - L) / d);
+  a.force.add(tmp); b.force.sub(tmp);
+}
+function physics(h){
+  labelComponents();
+  for(const a of atoms) a.force.set(0,0,0);
+  for(const b of bonds) spring(b.a, b.b, restLen(b), 70);
+  for(const a of atoms){
+    if(a.bonds.size < 2) continue;
+    const th = idealAngle(a), cos = Math.cos(th);
+    const nb = [...a.bonds.entries()];
+    for(let i=0;i<nb.length;i++) for(let j=i+1;j<nb.length;j++){
+      const la = restLen(nb[i][1]), lb = restLen(nb[j][1]);
+      spring(nb[i][0], nb[j][0], Math.sqrt(la*la + lb*lb - 2*la*lb*cos), 28);
+    }
+  }
+  for(let i=0;i<atoms.length;i++){
+    const a = atoms[i];
+    for(let j=i+1;j<atoms.length;j++){
+      const b = atoms[j];
+      if(a.bonds.has(b)) continue;
+      tmp.subVectors(b.pos, a.pos);
+      const d = tmp.length() || 1e-4;
+      let min, k;
+      if(a.comp === b.comp){
+        let share = false; for(const x of a.bonds.keys()) if(b.bonds.has(x)){ share = true; break; }
+        if(share) continue;
+        min = 2.2; k = 10;
+      } else { min = sphereR(a.el) + sphereR(b.el) + 0.6; k = 40; }
+      if(d < min){ tmp.multiplyScalar(-k * (min - d) / d); a.force.add(tmp); b.force.sub(tmp); }
+    }
+    const r = a.pos.length();
+    if(r > 9) a.force.addScaledVector(a.pos, -(r - 9) * 0.8 / r);
+  }
+  for(const a of atoms){
+    if(drag && drag.atom === a){ a.pos.lerp(drag.target, 0.5); a.vel.set(0,0,0); continue; }
+    a.vel.addScaledVector(a.force, h).multiplyScalar(0.955);
+    a.pos.addScaledVector(a.vel, h);
+  }
+}
+
+/* ---------- Render sync ---------- */
+const UP = new THREE.Vector3(0,1,0), dir = new THREE.Vector3(), view = new THREE.Vector3(), perp = new THREE.Vector3();
+const s = new THREE.Vector3(), e = new THREE.Vector3(), mid = new THREE.Vector3(), q = new THREE.Quaternion();
+function syncMeshes(){
+  camera.getWorldDirection(view);
+  for(const a of atoms) a.mesh.position.copy(a.pos);
+  for(const b of bonds){
+    dir.subVectors(b.b.pos, b.a.pos);
+    const len = dir.length(); if(len < 1e-5) continue;
+    dir.divideScalar(len);
+    perp.crossVectors(dir, view); if(perp.lengthSq() < 1e-6) perp.set(1,0,0).cross(dir); perp.normalize();
+    q.setFromUnitVectors(UP, dir);
+    const offs = b.order === 1 ? [0] : b.order === 2 ? [-.14, .14] : [-.2, 0, .2];
+    const rad = b.order === 1 ? .12 : .075;
+    offs.forEach((o, i) => {
+      const m1 = b.meshes[i*2], m2 = b.meshes[i*2+1];
+      s.copy(b.a.pos).addScaledVector(perp, o); e.copy(b.b.pos).addScaledVector(perp, o);
+      mid.addVectors(s, e).multiplyScalar(.5);
+      m1.position.addVectors(s, mid).multiplyScalar(.5); m1.quaternion.copy(q); m1.scale.set(rad, len/2, rad);
+      m2.position.addVectors(mid, e).multiplyScalar(.5); m2.quaternion.copy(q); m2.scale.set(rad, len/2, rad);
+    });
+    b.hit.position.addVectors(b.a.pos, b.b.pos).multiplyScalar(.5); b.hit.quaternion.copy(q); b.hit.scale.set(.32, len*.6, .32);
+  }
+}
+
+/* ---------- Selection, highlight, readout ---------- */
+let selected = null, hovered = null, candidate = null; // candidate: {a, b}
+const elFormula = document.getElementById('formula'), elSub = document.getElementById('sub');
+let lastReadout = '';
+function focusAtom(){ return drag?.atom || hovered || selected; }
+function updateReadout(){
+  const a = focusAtom();
+  let html, sub;
+  if(!a){
+    html = '<span>Sağdan bir element seç</span>'; sub = atoms.length ? 'bir atoma dokun' : 'sahne boş';
+  } else {
+    const set = molecule(a);
+    if(set.size === 1){
+      html = `${a.el.s} <span class="nm">(${a.el.n})</span>`;
+      sub = a.el.val === 0
+        ? `Z = ${a.el.z} · soy gaz · <span class="warn">bağ yapmaz</span>`
+        : `Z = ${a.el.z} · ${a.el.val} bağ yapabilir`;
+    } else {
+      const d = describe(set);
+      const known = NAMES[d.hill];
+      html = known ? `${subscript(known[0])} <span class="nm">(${known[1]})</span>` : subscript(d.hill);
+      sub = `${d.n} atom · ${d.nb} bağ · ` + (d.open === 0 ? '<span class="ok">kararlı</span>' : `<span class="warn">${d.open} açık bağ</span>`);
+    }
+    if(candidate) sub += ' · <span class="ok">bırak → bağ</span>';
+  }
+  const key = html + sub + (!a);
+  if(key === lastReadout) return;
+  lastReadout = key;
+  elFormula.innerHTML = html; elFormula.classList.toggle('empty', !a);
+  elSub.innerHTML = sub;
+}
+const ACCENT = new THREE.Color(0x7fd3ff);
+function updateHighlights(){
+  const selSet = selected ? molecule(selected) : null;
+  for(const a of atoms){
+    if(candidate && (candidate.a === a || candidate.b === a)) a.mat.emissive.copy(ACCENT).multiplyScalar(.55);
+    else if(selSet && selSet.has(a)) a.mat.emissive.setRGB(.09,.09,.1);
+    else a.mat.emissive.setRGB(0,0,0);
+  }
+}
+
+/* ---------- Pointer interaction ---------- */
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(), hitPt = new THREE.Vector3();
+const canvas = renderer.domElement;
+function setRay(ev){
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+}
+const pickAtom = () => raycaster.intersectObjects(atoms.map(a=>a.mesh), false)[0]?.object.userData.atom || null;
+const pickBond = () => raycaster.intersectObjects(bonds.map(b=>b.hit), false)[0]?.object.userData.bond || null;
+
+let down = null;       // {x, y, atom, bond, id, moved}
+let lastTap = {atom:null, t:0};
+
+stage.addEventListener('pointerdown', ev => {
+  if(ev.target !== canvas || down) return;
+  setRay(ev);
+  const atom = pickAtom();
+  const bond = atom ? null : pickBond();
+  down = {x:ev.clientX, y:ev.clientY, atom, bond, id:ev.pointerId, moved:false};
+  if(atom){
+    controls.enabled = false;
+    camera.getWorldDirection(view);
+    plane.setFromNormalAndCoplanarPoint(view, atom.pos);
+    raycaster.ray.intersectPlane(plane, hitPt);
+    drag = {atom, target:atom.pos.clone(), offset:new THREE.Vector3().subVectors(atom.pos, hitPt || atom.pos)};
+    canvas.style.cursor = 'grabbing';
+  }
+}, true);
+
+window.addEventListener('pointermove', ev => {
+  if(down && ev.pointerId === down.id){
+    if(Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 6) down.moved = true;
+    if(drag){
+      setRay(ev);
+      if(raycaster.ray.intersectPlane(plane, hitPt)) drag.target.copy(hitPt).add(drag.offset);
+      findCandidate();
+    }
+    return;
+  }
+  if(ev.pointerType === 'mouse' && ev.target === canvas){
+    setRay(ev);
+    hovered = pickAtom();
+    canvas.style.cursor = hovered ? 'grab' : (pickBond() ? 'pointer' : 'default');
+  } else if(ev.target !== canvas) hovered = null;
+});
+
+function endPointer(ev){
+  if(!down || ev.pointerId !== down.id) return;
+  const d = down; down = null;
+  if(d.atom){
+    if(!d.moved){
+      const now = performance.now();
+      if(lastTap.atom === d.atom && now - lastTap.t < 380){
+        const nb = [...d.atom.bonds.keys()][0] || null;
+        removeAtom(d.atom);
+        if(selected === d.atom || !selected || !atoms.includes(selected)) selected = nb;
+        if(hovered === d.atom) hovered = null;
+        lastTap = {atom:null, t:0};
+      } else { selected = d.atom; lastTap = {atom:d.atom, t:now}; }
+    } else {
+      if(candidate) addBond(candidate.a, candidate.b, 1);
+      selected = d.atom;
+    }
+  } else if(d.bond && !d.moved){
+    cycleOrder(d.bond); selected = d.bond.a;
+  } else if(!d.moved && ev.target === canvas){
+    selected = null;
+  }
+  drag = null; candidate = null;
+  controls.enabled = true;
+  canvas.style.cursor = 'default';
+}
+window.addEventListener('pointerup', endPointer);
+window.addEventListener('pointercancel', endPointer);
+
+function findCandidate(){
+  candidate = null;
+  if(!drag) return;
+  const mine = molecule(drag.atom);
+  let best = Infinity;
+  for(const a of mine){
+    if(free(a) <= 0) continue;
+    for(const b of atoms){
+      if(mine.has(b) || free(b) <= 0) continue;
+      const d = a.pos.distanceTo(b.pos);
+      const snap = sphereR(a.el) + sphereR(b.el) + 1.2;
+      if(d < snap && d / snap < best){ best = d / snap; candidate = {a, b}; }
+    }
+  }
+}
+
+/* ---------- Panel ---------- */
+const cells = document.getElementById('cells');
+for(const el of ELEMENTS){
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'cell'; btn.id = 'el-' + el.s;
+  btn.style.setProperty('--c', '#' + el.c.toString(16).padStart(6,'0'));
+  btn.title = `${el.n} — ${el.val} bağ`;
+  btn.innerHTML = `<span class="z">${el.z}</span><span class="v">${el.val}</span><span class="sym">${el.s}</span><span class="en">${el.n}</span>`;
+  btn.addEventListener('click', () => {
+    const p = controls.target.clone().add(new THREE.Vector3((Math.random()-.5)*5, (Math.random()-.5)*4, (Math.random()-.5)*2));
+    selected = addAtom(el.s, p);
+  });
+  cells.appendChild(btn);
+}
+
+function clearAll(){ for(const a of [...atoms]) removeAtom(a); selected = hovered = null; drag = null; candidate = null; }
+document.getElementById('btnClear').addEventListener('click', clearAll);
+document.getElementById('btnSample').addEventListener('click', () => { clearAll(); loadSamples(); });
+const hint = document.getElementById('hint');
+const setHint = show => { hint.hidden = !show; try{ localStorage.setItem('mol-hint', show ? '1' : '0'); }catch(_){} };
+document.getElementById('hintClose').addEventListener('click', () => setHint(false));
+document.getElementById('btnHelp').addEventListener('click', () => setHint(hint.hidden));
+let hintPref = null; try{ hintPref = localStorage.getItem('mol-hint'); }catch(_){}
+hint.hidden = hintPref === '0' || (hintPref === null && window.innerWidth < 600);
+
+/* ---------- Sample molecules ---------- */
+function build(spec, center){
+  const made = spec.atoms.map(sym => addAtom(sym, center.clone().add(new THREE.Vector3((Math.random()-.5)*1.5, (Math.random()-.5)*1.5, (Math.random()-.5)*1.5))));
+  for(const [i, j, o] of spec.bonds) addBond(made[i], made[j], o || 1);
+  return made;
+}
+function loadSamples(){
+  const P = (x, y, px, py) => portrait ? new THREE.Vector3(px, py, 0) : new THREE.Vector3(x, y, 0);
+  const water = build({atoms:['O','H','H'], bonds:[[0,1],[0,2]]}, P(-3.6, 2, -1.2, 6.5));
+  build({atoms:['C','O','O'], bonds:[[0,1,2],[0,2,2]]}, P(3.6, 2, 1, 2.5));
+  build({atoms:['C','H','H','H','H'], bonds:[[0,1],[0,2],[0,3],[0,4]]}, P(-2.5, -2.6, -1, -2));
+  addAtom('H', P(2.4, -2.2, -1.5, -6.5));
+  addAtom('Cl', P(4.4, -3.2, 2, -7));
+  selected = water[0];
+}
+loadSamples();
+
+/* ---------- Loop ---------- */
+function frame(){
+  for(let i=0;i<4;i++) physics(1/240);
+  syncMeshes();
+  if(hovered && !atoms.includes(hovered)) hovered = null;
+  if(selected && !atoms.includes(selected)) selected = null;
+  updateHighlights();
+  updateReadout();
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
