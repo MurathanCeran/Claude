@@ -4,20 +4,23 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Layout: full-screen black 3D stage, periodic-table cell rail on the right, live formula readout pinned to the top of the stage */
+/* Layout: full-screen white 3D stage, periodic-table cell rail on the right, live formula readout pinned to the top of the stage */
 :root{
-  --bg:#000000;
-  --fg:#f2f2f0;
-  --muted:#85858d;
-  --line:#24242a;
-  --cell:#0c0c0f;
-  --accent:#7fd3ff;
-  --ok:#6fdc8c;
-  --warn:#ffb454;
+  --bg:#ffffff;
+  --fg:#17171c;
+  --muted:#6c6c76;
+  --line:#e2e2e8;
+  --cell:#f6f6f9;
+  --accent:#1a73c9;
+  --ok:#17803d;
+  --warn:#b85c00;
+  --hot:#d9360f;
+  --cold:#1a73c9;
+  --radio:#1f9a45;
   --font-display:"Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono:"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   --rail:88px;
-  color-scheme:dark;
+  color-scheme:light;
   box-sizing:border-box;
   height:100%;
 }
@@ -72,6 +75,12 @@ body{
   min-height:1.4em; opacity:0; transition:opacity .25s;
 }
 .event.show{opacity:1}
+.event.boom{color:var(--hot); font-weight:600}
+.event.heat{color:var(--warn)}
+.event.cold{color:var(--cold)}
+.sub .radio,.event.radio{color:var(--radio); font-weight:600}
+.cell.radio{border-color:color-mix(in srgb, var(--radio) 45%, var(--line))}
+.cell .rad{position:absolute; bottom:3px; right:5px; font-size:10px; color:var(--radio); font-variant-emoji:text}
 .actions{position:absolute; right:0; bottom:14px; z-index:2; display:flex; gap:8px}
 .btn{
   background:var(--cell); color:var(--fg); border:1px solid var(--line); border-radius:6px;
@@ -131,6 +140,8 @@ body{
       <span><b>Sağdan element seç</b>: sahneye atom ekler</span>
       <span><b>Atomu sürükle</b>, başka atoma yaklaştır, bırak: bağ kurar</span>
       <span><b>Dolu bir molekülün üstüne bırak</b>: kurala uygunsa tepkime olur (H₂ + O → H₂O)</span>
+      <span><b>Patlama / ısı / soğuma</b>: tepkimenin enerjisine (ΔH) göre gösterilir</span>
+      <span><b>Yeşil haleli elementler</b> (U, Ra, Rn) radyoaktiftir, ışıma yapar</span>
       <span><b>Bağa dokun</b>: tekli → ikili → üçlü</span>
       <span><b>Atoma iki kez dokun</b>: siler</span>
       <span><b>Boşluğu sürükle</b>: döndürür · tekerlek / iki parmak: yakınlaştırır</span>
@@ -161,19 +172,25 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* ---------- Element data (CPK colours, covalent radii in Å, typical bond count, valence electrons) ---------- */
 const ELEMENTS = [
-  {s:'H', n:'Hydrogen',   z:1,  c:0xffffff, cov:.31, val:1, ve:1},
-  {s:'He',n:'Helium',     z:2,  c:0xd9ffff, cov:.28, val:0, ve:2},
-  {s:'B', n:'Boron',      z:5,  c:0xffb5b5, cov:.84, val:3, ve:3},
+  {s:'H', n:'Hydrogen',   z:1,  c:0x9fb4c9, cov:.31, val:1, ve:1},
+  {s:'He',n:'Helium',     z:2,  c:0x3fbfd0, cov:.28, val:0, ve:2},
+  {s:'B', n:'Boron',      z:5,  c:0xe8787a, cov:.84, val:3, ve:3},
   {s:'C', n:'Carbon',     z:6,  c:0x6f6f74, cov:.76, val:4, ve:4},
   {s:'N', n:'Nitrogen',   z:7,  c:0x4a6cff, cov:.71, val:3, ve:5},
   {s:'O', n:'Oxygen',     z:8,  c:0xff2a2a, cov:.66, val:2, ve:6},
-  {s:'F', n:'Fluorine',   z:9,  c:0x90e050, cov:.57, val:1, ve:7},
+  {s:'F', n:'Fluorine',   z:9,  c:0x6cbf35, cov:.57, val:1, ve:7},
   {s:'Na',n:'Sodium',     z:11, c:0xab5cf2, cov:1.66,val:1, ve:1, metal:true},
-  {s:'Mg',n:'Magnesium',  z:12, c:0x8aff00, cov:1.41,val:2, ve:2, metal:true},
+  {s:'Mg',n:'Magnesium',  z:12, c:0x4fa800, cov:1.41,val:2, ve:2, metal:true},
   {s:'P', n:'Phosphorus', z:15, c:0xff8000, cov:1.07,val:3, ve:5},
-  {s:'S', n:'Sulfur',     z:16, c:0xffff30, cov:1.05,val:2, ve:6},
-  {s:'Cl',n:'Chlorine',   z:17, c:0x1ff01f, cov:1.02,val:1, ve:7},
-  {s:'Br',n:'Bromine',    z:35, c:0xc23b3b, cov:1.20,val:1, ve:7},
+  {s:'S', n:'Sulfur',     z:16, c:0xe0b400, cov:1.05,val:2, ve:6},
+  {s:'Cl',n:'Chlorine',   z:17, c:0x14b814, cov:1.02,val:1, ve:7},
+  {s:'Br',n:'Bromine',    z:35, c:0xa52a2a, cov:1.20,val:1, ve:7},
+  {s:'Rn',n:'Radon',      z:86, c:0x3d8296, cov:1.50,val:0, ve:8,
+   radio:{iso:'Rn-222', half:'3,8 gün', mode:'alfa', every:[.35,.9]}},
+  {s:'Ra',n:'Radium',     z:88, c:0x1f7d2c, cov:2.21,val:2, ve:2, metal:true,
+   radio:{iso:'Ra-226', half:'1600 yıl', mode:'alfa + gama', every:[.8,1.8]}},
+  {s:'U', n:'Uranium',    z:92, c:0x0b7fe0, cov:1.96,val:6, ve:6, metal:true,
+   radio:{iso:'U-238', half:'4,5 milyar yıl', mode:'alfa', every:[1.6,3.2]}},
 ];
 const EL = Object.fromEntries(ELEMENTS.map(e=>[e.s,e]));
 const sphereR = e => 0.22 + e.cov*0.38;
@@ -196,7 +213,27 @@ const NAMES = {
   CHN:['HCN','Hydrogen cyanide'], CH5N:['CH3NH2','Methylamine'], CH4N2O:['CO(NH2)2','Urea'],
   CH3Cl:['CH3Cl','Chloromethane'], CH2Cl2:['CH2Cl2','Dichloromethane'], CHCl3:['CHCl3','Chloroform'], CCl4:['CCl4','Carbon tetrachloride'], CF4:['CF4','Tetrafluoromethane'],
   ClHO:['HOCl','Hypochlorous acid'], ClF:['ClF','Chlorine monofluoride'], BrCl:['BrCl','Bromine monochloride'],
+  F6U:['UF6','Uranium hexafluoride'], F4U:['UF4','Uranium tetrafluoride'], Cl6U:['UCl6','Uranium hexachloride'], O3U:['UO3','Uranium trioxide'], O2U:['UO2','Uranium dioxide'],
+  Cl2Ra:['RaCl2','Radium chloride'], Br2Ra:['RaBr2','Radium bromide'], F2Ra:['RaF2','Radium fluoride'], ORa:['RaO','Radium oxide'], H2O2Ra:['Ra(OH)2','Radium hydroxide'],
 };
+
+/* Average bond enthalpies, kJ/mol: [single, double, triple]. Used to estimate ΔH of a reaction. */
+const BE = {
+  'H-H':[436],'C-H':[413],'H-N':[391],'H-O':[463],'F-H':[567],'Cl-H':[431],'Br-H':[366],'H-S':[363],'H-P':[322],'B-H':[389],'H-Na':[186],'H-Mg':[126],
+  'C-C':[348,614,839],'C-N':[293,615,891],'C-O':[358,799,1072],'C-F':[485],'C-Cl':[328],'Br-C':[276],'C-S':[259,577],'C-P':[264],'B-C':[356],
+  'N-N':[163,418,945],'N-O':[201,607],'F-N':[272],'Cl-N':[200],'B-N':[389,635],
+  'O-O':[146,498],'F-O':[190],'Cl-O':[203],'O-S':[265,523],'O-P':[335,544],'B-O':[536],'Na-O':[257],'Mg-O':[363],
+  'F-F':[155],'Cl-Cl':[242],'Br-Br':[193],'Cl-F':[253],'Br-Cl':[218],'S-S':[266],'P-P':[201],'Cl-S':[271],'Cl-P':[326],
+  'B-F':[613],'B-Cl':[456],'Cl-Na':[412],'F-Na':[477],'Br-Na':[363],'Cl-Mg':[312],'F-Mg':[463],
+  'F-U':[523],'Cl-U':[439],'O-U':[755,755],'Cl-Ra':[300],'F-Ra':[400],'O-Ra':[350],'Br-Ra':[250],
+};
+function bondEnergy(sa, sb, order){
+  const e = BE[[sa, sb].sort().join('-')];
+  const single = e ? e[0] : 250;
+  if(order === 1) return single;
+  if(e && e[order-1]) return e[order-1];
+  return single * (order === 2 ? 1.75 : 2.3);
+}
 const SUBS = '₀₁₂₃₄₅₆₇₈₉';
 const subscript = s => s.replace(/\d/g, d => SUBS[+d]);
 
@@ -210,20 +247,20 @@ try {
   throw err;
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
-renderer.setClearColor(0x000000, 1);
+renderer.setClearColor(0xffffff, 1);
 stage.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
-camera.position.set(0, 1.5, 15);
+camera.position.set(0, 1.5, 19);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = .08;
-controls.enablePan = false; controls.minDistance = 5; controls.maxDistance = 45;
+controls.enablePan = false; controls.minDistance = 4; controls.maxDistance = 75;
 
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x202028, 0.35));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a96, 0.45));
 const key = new THREE.DirectionalLight(0xffffff, 1.8); key.position.set(6, 10, 12); scene.add(key);
 const rim = new THREE.DirectionalLight(0x9fd8ff, 0.5); rim.position.set(-8, -4, -10); scene.add(rim);
 
@@ -234,7 +271,7 @@ function resize(){
   camera.aspect = w / Math.max(h,1); camera.updateProjectionMatrix();
   const wasPortrait = portrait; portrait = camera.aspect < 0.85;
   if(portrait !== wasPortrait || !resize.done){
-    const dist = portrait ? Math.min(30, 4.6 / (Math.tan(THREE.MathUtils.degToRad(22.5)) * camera.aspect)) : 15;
+    const dist = portrait ? Math.min(36, 5.6 / (Math.tan(THREE.MathUtils.degToRad(22.5)) * camera.aspect)) : 19;
     camera.position.setLength(dist); resize.done = true;
   }
 }
@@ -273,6 +310,11 @@ function addAtom(sym, pos){
   const mesh = new THREE.Mesh(sphereGeo, mat);
   const r = sphereR(el); mesh.scale.setScalar(r);
   const a = {id:nextId++, el, pos:pos.clone(), vel:new THREE.Vector3(), force:new THREE.Vector3(), mesh, mat, bonds:new Map(), comp:0};
+  if(el.radio){
+    a.halo = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({color:0x2fd35c, transparent:true, opacity:.22, depthWrite:false}));
+    a.halo.scale.setScalar(1.5); mesh.add(a.halo);
+    a.nextEmit = performance.now() / 1000 + Math.random();
+  }
   mesh.userData.atom = a;
   mesh.position.copy(a.pos);
   scene.add(mesh); atoms.push(a);
@@ -280,7 +322,7 @@ function addAtom(sym, pos){
 }
 function removeAtom(a){
   for(const b of [...a.bonds.values()]) removeBond(b);
-  scene.remove(a.mesh); a.mat.dispose();
+  scene.remove(a.mesh); a.mat.dispose(); if(a.halo) a.halo.material.dispose();
   atoms.splice(atoms.indexOf(a), 1);
 }
 const bondSum = a => { let s=0; for(const b of a.bonds.values()) s+=b.order; return s; };
@@ -356,6 +398,7 @@ function describe(set){
 }
 
 /* ---------- Physics ---------- */
+const ROOM = 16;   // radius of the play area
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 let drag = null; // {atom, target:Vector3, offset}
 function spring(a, b, L, k){
@@ -371,8 +414,15 @@ function physics(h){
   for(const b of bonds) spring(b.a, b.b, restLen(b), 70);
   for(const a of atoms){
     if(a.bonds.size < 2) continue;
-    const th = idealAngle(a), cos = Math.cos(th);
     const nb = [...a.bonds.entries()];
+    if(nb.length > 4){                           // 5–6 neighbours: spread them evenly (UF6 → octahedron)
+      for(let i=0;i<nb.length;i++) for(let j=i+1;j<nb.length;j++){
+        tmp.subVectors(nb[j][0].pos, nb[i][0].pos); const d = Math.max(tmp.length(), .3);
+        tmp.multiplyScalar(60 / (d*d*d)); nb[i][0].force.sub(tmp); nb[j][0].force.add(tmp);
+      }
+      continue;
+    }
+    const th = idealAngle(a), cos = Math.cos(th);
     for(let i=0;i<nb.length;i++) for(let j=i+1;j<nb.length;j++){
       const la = restLen(nb[i][1]), lb = restLen(nb[j][1]);
       spring(nb[i][0], nb[j][0], Math.sqrt(la*la + lb*lb - 2*la*lb*cos), 28);
@@ -394,7 +444,7 @@ function physics(h){
       if(d < min){ tmp.multiplyScalar(-k * (min - d) / d); a.force.add(tmp); b.force.sub(tmp); }
     }
     const r = a.pos.length();
-    if(r > 9) a.force.addScaledVector(a.pos, -(r - 9) * 0.8 / r);
+    if(r > ROOM) a.force.addScaledVector(a.pos, -(r - ROOM) * 0.8 / r);
   }
   for(const a of atoms){
     if(drag && drag.atom === a){ a.pos.lerp(drag.target, 0.5); a.vel.set(0,0,0); continue; }
@@ -443,11 +493,13 @@ function updateReadout(){
       sub = a.el.val === 0
         ? `Z = ${a.el.z} · soy gaz · <span class="warn">bağ yapmaz</span>`
         : `Z = ${a.el.z} · ${a.el.val} bağ yapabilir`;
+      if(a.el.radio) sub += ` · <span class="radio">☢︎ radyoaktif · ${a.el.radio.iso} · t½ ${a.el.radio.half} · ${a.el.radio.mode} ışıması</span>`;
     } else {
       const d = describe(set);
       const known = NAMES[d.hill];
       html = known ? `${subscript(known[0])} <span class="nm">(${known[1]})</span>` : subscript(d.hill);
       sub = `${d.n} atom · ${d.nb} bağ · ` + (d.open === 0 ? '<span class="ok">kararlı</span>' : `<span class="warn">${d.open} açık bağ</span>`);
+      if([...set].some(x => x.el.radio)) sub += ' · <span class="radio">☢︎ radyoaktif</span>';
     }
     if(candidate) sub += candidate.type === 'react' ? ' · <span class="warn">bırak → tepkime</span>' : ' · <span class="ok">bırak → bağ</span>';
   }
@@ -529,7 +581,12 @@ function endPointer(ev){
       } else { selected = d.atom; lastTap = {atom:d.atom, t:now}; }
     } else {
       if(candidate?.type === 'react') applyReaction(candidate);
-      else if(candidate) addBond(candidate.a, candidate.b, 1);
+      else if(candidate){
+        addBond(candidate.a, candidate.b, 1);
+        const E = bondEnergy(candidate.a.el.s, candidate.b.el.s, 1);
+        showEvent(`${candidate.a.el.s}–${candidate.b.el.s} bağı oluştu · ${Math.round(E)} kJ/mol enerji açığa çıktı`, 'heat');
+        sparkFx(candidate.a.pos.clone().add(candidate.b.pos).multiplyScalar(.5));
+      }
       selected = d.atom;
     }
   } else if(d.bond && !d.moved){
@@ -611,45 +668,137 @@ function moleculesOf(list){
   for(const t of list){ if(!t || seen.has(t)) continue; const m = molecule(t); m.forEach(x => seen.add(x)); out.push(m); }
   return out;
 }
+let dH = 0;   // kJ/mol, accumulated while bonds break (+) and form (−)
+function breakOne(x, y){ const b = x.bonds.get(y); dH += bondEnergy(x.el.s, y.el.s, b.order) - (b.order > 1 ? bondEnergy(x.el.s, y.el.s, b.order - 1) : 0); reduceBond(b); }
+function makeOne(x, y){ if(addBond(x, y)) dH -= bondEnergy(x.el.s, y.el.s, 1); }
 function applyReaction(c){
   const before = moleculesOf([c.a, c.b]);
   const beforeText = groupText(before);
-  if(c.kind === 'insert'){ reduceBond(c.b.bonds.get(c.z)); addBond(c.a, c.b); addBond(c.a, c.z); }
-  else if(c.kind === 'abstract'){ reduceBond(c.b.bonds.get(c.z)); addBond(c.a, c.b); }
-  else if(c.kind === 'insert-rev'){ reduceBond(c.a.bonds.get(c.w)); addBond(c.b, c.a); addBond(c.b, c.w); }
-  else if(c.kind === 'abstract-rev'){ reduceBond(c.a.bonds.get(c.w)); addBond(c.a, c.b); }
-  else if(c.kind === 'swap'){ reduceBond(c.a.bonds.get(c.w)); reduceBond(c.b.bonds.get(c.z)); addBond(c.a, c.b); addBond(c.w, c.z); }
+  dH = 0;
+  if(c.kind === 'insert'){ breakOne(c.b, c.z); makeOne(c.a, c.b); makeOne(c.a, c.z); }
+  else if(c.kind === 'abstract'){ breakOne(c.b, c.z); makeOne(c.a, c.b); }
+  else if(c.kind === 'insert-rev'){ breakOne(c.a, c.w); makeOne(c.b, c.a); makeOne(c.b, c.w); }
+  else if(c.kind === 'abstract-rev'){ breakOne(c.a, c.w); makeOne(c.a, c.b); }
+  else if(c.kind === 'swap'){ breakOne(c.a, c.w); breakOne(c.b, c.z); makeOne(c.a, c.b); makeOne(c.w, c.z); }
   const after = moleculesOf([c.a, c.b, c.w, c.z, ...before.flatMap(m => [...m])]);
   const center = c.a.pos.clone().add(c.b.pos).multiplyScalar(.5);
+  const kind = dH <= -150 ? 'boom' : dH <= -40 ? 'heat' : dH >= 40 ? 'cold' : 'calm';
+  const kick = kind === 'boom' ? 14 : kind === 'heat' ? 7 : 4;
   if(after.length > 1){
     for(const m of after){
       const cen = new THREE.Vector3(); m.forEach(x => cen.add(x.pos)); cen.divideScalar(m.size);
       const push = cen.sub(center); if(push.lengthSq() < 1e-4) push.set(Math.random()-.5, Math.random()-.5, 0);
-      push.normalize().multiplyScalar(6);
+      push.normalize().multiplyScalar(kick);
       m.forEach(x => x.vel.add(push));
     }
   }
-  showEvent(`${beforeText} → ${groupText(after)}`);
-  flash(center);
+  const label = {boom:'PATLAYICI', heat:'ekzotermik · ısı açığa çıktı', cold:'endotermik · ısı emdi', calm:'sakin'}[kind];
+  const sign = dH < 0 ? '−' : '+';
+  showEvent(`${beforeText} → ${groupText(after)} · ΔH ≈ ${sign}${Math.abs(Math.round(dH))} kJ/mol · ${label}`, kind);
+  if(kind === 'boom') explosionFx(center, -dH);
+  else if(kind === 'heat') heatFx(center);
+  else if(kind === 'cold') coldFx(center);
+  else sparkFx(center);
 }
 const elEvent = document.getElementById('event');
 let eventTimer = 0;
-function showEvent(text){
-  elEvent.textContent = text; elEvent.classList.add('show');
-  clearTimeout(eventTimer); eventTimer = setTimeout(() => elEvent.classList.remove('show'), 4000);
+function showEvent(text, kind = ''){
+  elEvent.textContent = text; elEvent.className = 'event show ' + kind;
+  clearTimeout(eventTimer); eventTimer = setTimeout(() => elEvent.classList.remove('show'), 5000);
 }
+
+/* ---------- Effects: explosion, heat, cold, radiation ---------- */
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const flashes = [];
-function flash(p){
-  if(reduceMotion) return;
-  const m = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({color:0xffc26b, transparent:true, opacity:.5, blending:THREE.AdditiveBlending, depthWrite:false}));
-  m.position.copy(p); m.scale.setScalar(.3); scene.add(m); flashes.push({m, t:0});
+const fx = [];
+let shake = 0;
+const smallGeo = new THREE.SphereGeometry(1, 12, 8);
+const ringGeo = new THREE.RingGeometry(.92, 1, 72);
+function basic(color, opacity){ return new THREE.MeshBasicMaterial({color, transparent:true, opacity, depthWrite:false, side:THREE.DoubleSide}); }
+function addFx(obj, life, update){ scene.add(obj); fx.push({obj, life, t:0, update}); }
+function updateFx(dt){
+  for(let i = fx.length - 1; i >= 0; i--){
+    const f = fx[i]; f.t += dt;
+    const k = Math.min(1, f.t / f.life);
+    f.update(f.obj, k, dt);
+    if(k >= 1){ scene.remove(f.obj); f.obj.material?.dispose(); f.obj.geometry?.type === 'BufferGeometry' && f.obj.geometry.dispose(); fx.splice(i, 1); }
+  }
 }
-function updateFlashes(dt){
-  for(let i = flashes.length - 1; i >= 0; i--){
-    const f = flashes[i]; f.t += dt;
-    f.m.scale.setScalar(.3 + f.t * 7); f.m.material.opacity = .5 * Math.max(0, 1 - f.t / .45);
-    if(f.t > .45){ scene.remove(f.m); f.m.material.dispose(); flashes.splice(i, 1); }
+const rnd = (a, b) => a + Math.random() * (b - a);
+const randDir = () => new THREE.Vector3(rnd(-1,1), rnd(-1,1), rnd(-1,1)).normalize();
+function particle(pos, color, size, vel, life, {drag = .9, rise = 0, grow = 0, opacity = 1} = {}){
+  const m = new THREE.Mesh(smallGeo, basic(color, opacity)); m.position.copy(pos); m.scale.setScalar(size);
+  addFx(m, life, (o, k, dt) => {
+    vel.multiplyScalar(Math.pow(drag, dt * 60)); vel.y += rise * dt;
+    o.position.addScaledVector(vel, dt); o.scale.setScalar(size * (1 + grow * k));
+    o.material.opacity = opacity * (1 - k);
+  });
+}
+function ring(pos, color, from, to, life, opacity){
+  const m = new THREE.Mesh(ringGeo, basic(color, opacity)); m.position.copy(pos); m.lookAt(camera.position);
+  addFx(m, life, (o, k) => { const e = 1 - Math.pow(1 - k, 3); o.scale.setScalar(from + (to - from) * e); o.material.opacity = opacity * (1 - k); o.lookAt(camera.position); });
+}
+function ball(pos, color, from, to, life, opacity){
+  const m = new THREE.Mesh(sphereGeo, basic(color, opacity)); m.position.copy(pos); m.scale.setScalar(from);
+  addFx(m, life, (o, k) => { const e = 1 - Math.pow(1 - k, 2); o.scale.setScalar(from + (to - from) * e); o.material.opacity = opacity * (1 - k); });
+}
+function explosionFx(p, energy){
+  const power = Math.min(1.3, energy / 320);
+  for(const a of atoms){                       // blast pushes everything nearby
+    tmp.subVectors(a.pos, p); const d = tmp.length();
+    if(d < 9 && d > 1e-3) a.vel.addScaledVector(tmp.normalize(), 16 * power * (1 - d / 9));
+  }
+  if(reduceMotion){ ball(p, 0xff7a1a, 1, 2.5, .4, .5); return; }
+  shake = .45 * power;
+  ball(p, 0xfff1b8, .3, 1.3 * power + .6, .22, .9);              // white-hot core flash
+  const fire = [0xffd23f, 0xff9a1f, 0xff6a1a, 0xe0400a];
+  for(let i = 0; i < 14; i++){                                     // irregular fireball made of puffs
+    const c = p.clone().addScaledVector(randDir(), rnd(.2, 1.3) * power);
+    ball(c, fire[i % 4], rnd(.2, .4), rnd(.9, 1.7) * power, rnd(.4, .75), rnd(.45, .75));
+  }
+  ring(p, 0xff6a00, .5, 9 * power + 3, .6, .55);                 // shock front
+  ring(p, 0x9a9aa6, .5, 13 * power + 4, 1, .25);
+  const cols = [0xffd23f, 0xff9a1f, 0xff5a1f, 0xd92b0a];
+  for(let i = 0; i < 46; i++) particle(p, cols[i % 4], rnd(.05, .14), randDir().multiplyScalar(rnd(6, 16) * power + 3), rnd(.6, 1.1), {drag:.93, rise:-6});
+  for(let i = 0; i < 12; i++) particle(p.clone().add(randDir().multiplyScalar(.6)), 0x55555f, rnd(.35, .6), randDir().multiplyScalar(rnd(.5, 1.5)), rnd(1.6, 2.4), {drag:.97, rise:1.5, grow:2.5, opacity:.28});
+}
+function heatFx(p){
+  ball(p, 0xff9a1f, .4, 2.6, .8, .45);
+  if(reduceMotion) return;
+  for(let i = 0; i < 18; i++) particle(p.clone().add(randDir().multiplyScalar(.4)), i % 2 ? 0xff7a1a : 0xffc23f, rnd(.05, .1), new THREE.Vector3(rnd(-1.5,1.5), rnd(1.5,4), rnd(-1.5,1.5)), rnd(.9, 1.5), {drag:.98, rise:2});
+}
+function coldFx(p){
+  ring(p, 0x3d9be0, .5, 5, 1, .7);
+  if(reduceMotion) return;
+  for(let i = 0; i < 20; i++) particle(p, i % 2 ? 0x9fd4ff : 0x3d9be0, rnd(.05, .1), randDir().multiplyScalar(rnd(1, 3)), rnd(1.2, 1.8), {drag:.96, rise:-.6});
+}
+function sparkFx(p){
+  ring(p, 0x1a73c9, .3, 1.8, .45, .55);
+}
+function emitRadiation(a, now){
+  const r = a.el.radio;
+  a.nextEmit = now + rnd(r.every[0], r.every[1]);
+  if(reduceMotion) return;
+  const gamma = r.mode.includes('gama') && Math.random() < .4;
+  const dirv = randDir(), start = a.pos.clone().addScaledVector(dirv, sphereR(a.el));
+  const speed = gamma ? 26 : 11, color = gamma ? 0x1f9a45 : 0xe0401a;
+  particle(start, color, gamma ? .06 : .11, dirv.clone().multiplyScalar(speed), gamma ? .5 : .7, {drag:1});
+  const g = new THREE.BufferGeometry().setFromPoints([start, start.clone()]);
+  const line = new THREE.Line(g, new THREE.LineBasicMaterial({color, transparent:true, opacity:.8}));
+  addFx(line, gamma ? .5 : .7, (o, k) => {
+    const pts = o.geometry.attributes.position;
+    const head = start.clone().addScaledVector(dirv, speed * k * (gamma ? .5 : .7));
+    const tail = start.clone().addScaledVector(dirv, Math.max(0, speed * k * (gamma ? .5 : .7) - 2.5));
+    pts.setXYZ(0, tail.x, tail.y, tail.z); pts.setXYZ(1, head.x, head.y, head.z); pts.needsUpdate = true;
+    o.material.opacity = .8 * (1 - k);
+  });
+  g.type = 'BufferGeometry';
+}
+function updateRadiation(now){
+  const pulse = .16 + .1 * Math.sin(now * 5);
+  for(const a of atoms){
+    if(!a.el.radio) continue;
+    a.halo.material.opacity = pulse;
+    if(now >= a.nextEmit) emitRadiation(a, now);
   }
 }
 
@@ -660,15 +809,16 @@ for(const el of ELEMENTS){
   btn.type = 'button'; btn.className = 'cell'; btn.id = 'el-' + el.s;
   btn.style.setProperty('--c', '#' + el.c.toString(16).padStart(6,'0'));
   btn.title = `${el.n} — ${el.val} bağ`;
-  btn.innerHTML = `<span class="z">${el.z}</span><span class="v">${el.val}</span><span class="sym">${el.s}</span><span class="en">${el.n}</span>`;
+  btn.innerHTML = `<span class="z">${el.z}</span><span class="v">${el.val}</span><span class="sym">${el.s}</span><span class="en">${el.n}</span>` + (el.radio ? '<span class="rad" aria-label="radyoaktif">☢︎</span>' : '');
+  if(el.radio){ btn.classList.add('radio'); btn.title += ' · radyoaktif'; }
   btn.addEventListener('click', () => {
-    const p = controls.target.clone().add(new THREE.Vector3((Math.random()-.5)*5, (Math.random()-.5)*4, (Math.random()-.5)*2));
+    const p = controls.target.clone().add(new THREE.Vector3((Math.random()-.5)*9, (Math.random()-.5)*6, (Math.random()-.5)*3));
     selected = addAtom(el.s, p);
   });
   cells.appendChild(btn);
 }
 
-function clearAll(){ for(const a of [...atoms]) removeAtom(a); selected = hovered = null; drag = null; candidate = null; }
+function clearAll(){ for(const f of fx) f.t = f.life; for(const a of [...atoms]) removeAtom(a); selected = hovered = null; drag = null; candidate = null; }
 document.getElementById('btnClear').addEventListener('click', clearAll);
 document.getElementById('btnSample').addEventListener('click', () => { clearAll(); loadSamples(); });
 const hint = document.getElementById('hint');
@@ -699,13 +849,19 @@ loadSamples();
 function frame(){
   for(let i=0;i<4;i++) physics(1/240);
   syncMeshes();
-  updateFlashes(1/60);
+  const now = performance.now() / 1000;
+  updateFx(Math.min(.05, now - (frame.last || now))); frame.last = now;
+  updateRadiation(now);
   if(hovered && !atoms.includes(hovered)) hovered = null;
   if(selected && !atoms.includes(selected)) selected = null;
   updateHighlights();
   updateReadout();
   controls.update();
-  renderer.render(scene, camera);
+  if(shake > 0){
+    const off = randDir().multiplyScalar(shake * .6);
+    camera.position.add(off); renderer.render(scene, camera); camera.position.sub(off);
+    shake = Math.max(0, shake - 1/60);
+  } else renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
